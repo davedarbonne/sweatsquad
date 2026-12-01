@@ -465,32 +465,8 @@ export default function App() {
         else curStreak = 1;
       }
 
-      // Monthly points: completion + badges
-      let monthPoints = 0;
-      challenges.forEach(ch => {
-        const completers = [];
-        const userTotals = {};
-        (ch.logs || []).filter(l => isLastMonth(l.ts)).forEach(l => {
-          userTotals[l.user] = (userTotals[l.user] || 0) + l.amount;
-        });
-        Object.entries(userTotals).forEach(([u, total]) => {
-          if (total >= ch.goal) {
-            const logs = (ch.logs || []).filter(l => l.user === u && isLastMonth(l.ts));
-            let running = 0, completedTs = null;
-            for (const log of logs.sort((a,b) => a.ts - b.ts)) {
-              running += log.amount;
-              if (running >= ch.goal) { completedTs = log.ts; break; }
-            }
-            if (completedTs) completers.push({ user: u, completedTs, total });
-          }
-        });
-        completers.sort((a, b) => b.total !== a.total ? b.total - a.total : a.completedTs - b.completedTs);
-        const rank = completers.findIndex(c => c.user === user);
-        if (rank === 0) monthPoints += 5;
-        else if (rank === 1) monthPoints += 4;
-        else if (rank === 2) monthPoints += 3;
-        else if (rank > 2) monthPoints += 2;
-      });
+      // Monthly points: same scoring as the Points tab
+      const monthPoints = getMonthlyPoints(user, challenges, lastMonthYear, lastMonth);
 
       // Badges earned this month (approximate — count all current badges)
       const allBadges = getUserBadges(user, challenges, messages, 0);
@@ -800,6 +776,49 @@ export default function App() {
     return lb.length > 0 && lb.every(e => e.total >= ch.goal);
   };
 
+  const getChallengeEndTs = (ch) => {
+    if (ch.durationDays) return ch.createdAt + ch.durationDays * 86400000;
+    // No duration: it ends when the last participant hits the goal
+    const totals = {}, finishTs = {};
+    (ch.logs || []).slice().sort((a, b) => a.ts - b.ts).forEach(l => {
+      totals[l.user] = (totals[l.user] || 0) + l.amount;
+      if (finishTs[l.user] === undefined && totals[l.user] >= ch.goal) finishTs[l.user] = l.ts;
+    });
+    const users = Object.keys(totals);
+    if (users.length === 0 || users.some(u => finishTs[u] === undefined)) return null;
+    return Math.max(...users.map(u => finishTs[u]));
+  };
+
+  // Points one person earns from one challenge. Only awarded once the challenge has ended,
+  // and always judged on the challenge's full logs (even if it spanned two months).
+  const getChallengePoints = (ch, user) => {
+    if (!hasChallengeEnded(ch)) return 0;
+    const totals = {}, finishTs = {};
+    (ch.logs || []).slice().sort((a, b) => a.ts - b.ts).forEach(l => {
+      totals[l.user] = (totals[l.user] || 0) + l.amount;
+      if (finishTs[l.user] === undefined && totals[l.user] >= ch.goal) finishTs[l.user] = l.ts;
+    });
+    const completers = Object.keys(finishTs).map(u => ({ user: u, completedTs: finishTs[u], total: totals[u] }));
+    completers.sort((a, b) => b.total !== a.total ? b.total - a.total : a.completedTs - b.completedTs);
+    // Nobody finished: leader gets 2pts
+    if (completers.length === 0) {
+      const maxTotal = Math.max(0, ...Object.values(totals));
+      return maxTotal > 0 && totals[user] === maxTotal ? 2 : 0;
+    }
+    let pts = 0;
+    const rank = completers.findIndex(c => c.user === user);
+    if (rank === 0) pts += 5;
+    else if (rank === 1) pts += 4;
+    else if (rank === 2) pts += 3;
+    else if (rank > 2) pts += 2;
+    // Overachiever bonus: +3 pts per extra multiple of the goal (200%=+3, 300%=+6, etc.)
+    if (rank >= 0) {
+      const multiples = Math.floor(completers[rank].total / ch.goal);
+      if (multiples >= 2) pts += (multiples - 1) * 3;
+    }
+    return pts;
+  };
+
   const getPoints = (user, allChallenges) => {
     let points = 0;
     // Streak bonus points
@@ -822,49 +841,8 @@ export default function App() {
         streak = 1;
       }
     }
-    // Challenge completion points: 1st=5, 2nd=4, 3rd=3, rest=2 — only once the challenge has ended
-    allChallenges.forEach(ch => {
-      if (!hasChallengeEnded(ch)) return;
-      const completers = [];
-      const userTotals = {};
-      (ch.logs || []).forEach(l => { userTotals[l.user] = (userTotals[l.user] || 0) + l.amount; });
-      // Sort by first timestamp they completed (earliest = higher rank)
-      Object.entries(userTotals).forEach(([u, total]) => {
-        if (total >= ch.goal) {
-          const logs = (ch.logs || []).filter(l => l.user === u);
-          let running = 0;
-          let completedTs = null;
-          for (const log of logs.sort((a,b) => a.ts - b.ts)) {
-            running += log.amount;
-            if (running >= ch.goal) { completedTs = log.ts; break; }
-          }
-          completers.push({ user: u, completedTs, total });
-        }
-      });
-      completers.sort((a, b) => b.total !== a.total ? b.total - a.total : a.completedTs - b.completedTs);
-      if (completers.length === 0) {
-        // Nobody finished this challenge — leader (highest total) gets 2pts
-        const totalsArr = Object.entries(userTotals);
-        if (totalsArr.length > 0) {
-          const maxTotal = Math.max(...totalsArr.map(([, t]) => t));
-          if (maxTotal > 0 && totalsArr.some(([u, t]) => u === user && t === maxTotal)) {
-            points += 2;
-          }
-        }
-      } else {
-        const rank = completers.findIndex(c => c.user === user);
-        if (rank === 0) points += 5;
-        else if (rank === 1) points += 4;
-        else if (rank === 2) points += 3;
-        else if (rank > 2) points += 2;
-        // Overachiever bonus: +3 pts per extra multiple of the goal (200%=+3, 300%=+6, etc.)
-        const me = completers.find(c => c.user === user);
-        if (me) {
-          const multiples = Math.floor(me.total / ch.goal);
-          if (multiples >= 2) points += (multiples - 1) * 3;
-        }
-      }
-    });
+    // Challenge points (1st=5, 2nd=4, 3rd=3, rest=2, etc.) — only for challenges that have ended
+    allChallenges.forEach(ch => { points += getChallengePoints(ch, user); });
     // Badge points: 1 per badge
     const badges = getUserBadges(user, allChallenges);
     points += badges.length;
@@ -885,48 +863,10 @@ export default function App() {
       const d = new Date(ts);
       return d.getFullYear() === year && d.getMonth() === month;
     };
-    // Challenge completion points — only for completions that happened this month, and only once the challenge has ended
+    // Challenge points count toward the month the challenge ENDED in
     allChallenges.forEach(ch => {
-      if (!hasChallengeEnded(ch)) return;
-      const completers = [];
-      const userTotals = {};
-      (ch.logs || []).filter(l => isThisMonth(l.ts)).forEach(l => {
-        userTotals[l.user] = (userTotals[l.user] || 0) + l.amount;
-      });
-      Object.entries(userTotals).forEach(([u, total]) => {
-        if (total >= ch.goal) {
-          const logs = (ch.logs || []).filter(l => l.user === u && isThisMonth(l.ts));
-          let running = 0, completedTs = null;
-          for (const log of logs.sort((a,b) => a.ts - b.ts)) {
-            running += log.amount;
-            if (running >= ch.goal) { completedTs = log.ts; break; }
-          }
-          if (completedTs) completers.push({ user: u, completedTs, total });
-        }
-      });
-      completers.sort((a, b) => b.total !== a.total ? b.total - a.total : a.completedTs - b.completedTs);
-      if (completers.length === 0) {
-        // Nobody finished this challenge (this month) — leader (highest total) gets 2pts
-        const totalsArr = Object.entries(userTotals);
-        if (totalsArr.length > 0) {
-          const maxTotal = Math.max(...totalsArr.map(([, t]) => t));
-          if (maxTotal > 0 && totalsArr.some(([u, t]) => u === user && t === maxTotal)) {
-            points += 2;
-          }
-        }
-      } else {
-        const rank = completers.findIndex(c => c.user === user);
-        if (rank === 0) points += 5;
-        else if (rank === 1) points += 4;
-        else if (rank === 2) points += 3;
-        else if (rank > 2) points += 2;
-        // Overachiever bonus: +3 pts per extra multiple of the goal (200%=+3, 300%=+6, etc.)
-        const me = completers.find(c => c.user === user);
-        if (me) {
-          const multiples = Math.floor(me.total / ch.goal);
-          if (multiples >= 2) points += (multiples - 1) * 3;
-        }
-      }
+      const end = getChallengeEndTs(ch);
+      if (end && isThisMonth(end)) points += getChallengePoints(ch, user);
     });
     // Streak points this month
     const allDates = new Set();
