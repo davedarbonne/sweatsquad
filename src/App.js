@@ -10,28 +10,37 @@ const BADGE_DEFS = [
   // Original
   { id: "first_blood", emoji: "🔥", label: "First Rep", desc: "Log your first entry" },
   { id: "streak3", emoji: "⚡", label: "On Fire", desc: "Log 3 days in a row" },
-  { id: "finisher", emoji: "🏆", label: "Finisher", desc: "Complete a challenge" },
-  { id: "podium", emoji: "🥇", label: "Top Dog", desc: "Reach #1 on the leaderboard" },
+  { id: "finisher", emoji: "🏆", label: "Finisher", desc: "Complete a challenge", repeatable: true },
+  { id: "podium", emoji: "🥇", label: "Top Dog", desc: "Reach #1 on the leaderboard", repeatable: true },
   { id: "centurion", emoji: "💯", label: "Centurion", desc: "Log 100 total reps/units" },
   // Activity
   { id: "early_bird", emoji: "🌅", label: "Early Bird", desc: "Log a workout before 7 AM" },
-  { id: "week_warrior", emoji: "🔥", label: "Week Warrior", desc: "Log every day for 7 days straight" },
+  { id: "week_warrior", emoji: "🔥", label: "Week Warrior", desc: "Log every day for 7 days straight", repeatable: true },
   { id: "centurion_x", emoji: "💥", label: "Centurion X", desc: "Log 1,000 total reps/units" },
-  { id: "sharpshooter", emoji: "🎯", label: "Sharpshooter", desc: "Complete a challenge within 24h of deadline" },
+  { id: "sharpshooter", emoji: "🎯", label: "Sharpshooter", desc: "Complete a challenge within 24h of deadline", repeatable: true },
   // Social
   { id: "welcome", emoji: "👋", label: "Welcome to the Squad", desc: "Log anything for the first time" },
   { id: "trash_talker", emoji: "🗣️", label: "Trash Talker", desc: "Send 10 chat messages" },
   { id: "team_player", emoji: "🤝", label: "Team Player", desc: "Accept 5 challenges" },
   { id: "hype_man", emoji: "📣", label: "Hype Man", desc: "React to 10 leaderboard entries" },
   // Challenge
-  { id: "speed_demon", emoji: "⚡", label: "Speed Demon", desc: "Finish a challenge in the first half of its duration" },
+  { id: "speed_demon", emoji: "⚡", label: "Speed Demon", desc: "Finish a challenge in the first half of its duration", repeatable: true },
   { id: "hat_trick", emoji: "🏅", label: "Hat Trick", desc: "Complete 3 challenges" },
   { id: "legend", emoji: "👑", label: "Legend", desc: "Complete 10 challenges" },
   { id: "podium_regular", emoji: "🎖️", label: "Podium Regular", desc: "Finish top 3 on 3 different challenges" },
   // Fun
-  { id: "better_late", emoji: "🐢", label: "Better Late Than Never", desc: "Complete a challenge on the last day" },
-  { id: "overachiever", emoji: "🤯", label: "Overachiever", desc: "Log double the goal on any challenge" },
+  { id: "better_late", emoji: "🐢", label: "Better Late Than Never", desc: "Complete a challenge on the last day", repeatable: true },
+  { id: "overachiever", emoji: "🤯", label: "Overachiever", desc: "Log double the goal on any challenge", repeatable: true },
   { id: "on_a_roll", emoji: "🌊", label: "On a Roll", desc: "Log 5 days in a row across any challenges" },
+  // Higher levels
+  { id: "iron_machine", emoji: "🦾", label: "Iron Machine", desc: "Log 5,000 total reps/units" },
+  { id: "unstoppable", emoji: "🚀", label: "Unstoppable", desc: "Log 10,000 total reps/units" },
+  { id: "hall_of_famer", emoji: "🏛️", label: "Hall of Famer", desc: "Complete 25 challenges" },
+  { id: "fortnight", emoji: "🛡️", label: "Fortnight Force", desc: "Log 14 days in a row" },
+  { id: "unbreakable", emoji: "🧱", label: "Unbreakable", desc: "Log 30 days in a row" },
+  { id: "chatterbox", emoji: "💬", label: "Chatterbox", desc: "Send 50 chat messages" },
+  { id: "cheerleader", emoji: "🎉", label: "Head Cheerleader", desc: "React to 50 leaderboard entries" },
+  { id: "team_captain", emoji: "🧢", label: "Team Captain", desc: "Accept 15 challenges" },
 ];
 
 const CHALLENGE_TEMPLATES = [
@@ -93,6 +102,7 @@ function BadgeChip({ badge, earned = true, onTap }) {
     }}>
       <span>{badge.emoji}</span>
       <span style={{ color: earned ? "#ccc" : "#555", fontFamily: "'Space Mono', monospace", fontSize: 11 }}>{badge.label}</span>
+      {earned && badge.count > 1 && <span style={{ fontSize: 10, color: "#f97316", fontWeight: 700, fontFamily: "'Space Mono', monospace" }}>×{badge.count}</span>}
       {!earned && <span style={{ fontSize: 9, color: "#444", fontFamily: "'Space Mono', monospace" }}>🔒</span>}
     </div>
   );
@@ -677,6 +687,8 @@ export default function App() {
 
   const getUserBadges = (user, allChallenges, allMessages = [], lbReactionCount = 0) => {
     const earned = new Set();
+    const counts = {}; // how many times each repeatable badge has been earned
+    const bump = (id) => { counts[id] = (counts[id] || 0) + 1; earned.add(id); };
     let totalLogged = 0;
     let finishedCount = 0;
     let podiumCount = 0;
@@ -699,10 +711,10 @@ export default function App() {
 
       if (total >= ch.goal) {
         finishedCount++;
-        earned.add("finisher");
+        bump("finisher");
 
         // Overachiever: logged double the goal
-        if (total >= ch.goal * 2) earned.add("overachiever");
+        if (total >= ch.goal * 2) bump("overachiever");
 
         // Better late than never: completed on last day of duration
         if (ch.durationDays) {
@@ -713,13 +725,13 @@ export default function App() {
             running += log.amount;
             if (running >= ch.goal) {
               const daysLeft = (endTs - log.ts) / 86400000;
-              if (daysLeft <= 1) earned.add("better_late");
+              if (daysLeft <= 1) bump("better_late");
               // Speed demon: finished in first half of duration
               const elapsed = log.ts - ch.createdAt;
               const halfDuration = (ch.durationDays * 86400000) / 2;
-              if (elapsed <= halfDuration) earned.add("speed_demon");
+              if (elapsed <= halfDuration) bump("speed_demon");
               // Sharpshooter: finished within 24h of deadline
-              if (daysLeft <= 1 && daysLeft >= 0) earned.add("sharpshooter");
+              if (daysLeft <= 1 && daysLeft >= 0) bump("sharpshooter");
               break;
             }
           }
@@ -728,43 +740,61 @@ export default function App() {
 
       // Leaderboard checks
       const leaderboard = buildLeaderboard(ch);
-      if (leaderboard[0]?.user === user && leaderboard[0]?.total > 0) earned.add("podium");
+      if (leaderboard[0]?.user === user && leaderboard[0]?.total > 0) {
+        earned.add("podium");
+        // Repeats only count for challenges that are over and were finished in 1st place
+        const chEnded = ch.durationDays
+          ? Date.now() > ch.createdAt + ch.durationDays * 86400000
+          : leaderboard.every(e => e.total >= ch.goal);
+        if (chEnded) counts.podium = (counts.podium || 0) + 1;
+      }
       const rank = leaderboard.findIndex(e => e.user === user);
       if (rank >= 0 && rank <= 2 && leaderboard[rank].total > 0) podiumCount++;
     });
 
     // Streak checks across all challenges
     const sortedDays = [...allLogDates].sort();
-    let streak = 1;
-    let maxStreak = sortedDays.length > 0 ? 1 : 0;
+    const runs = []; // length of every streak of consecutive days
+    let runLen = sortedDays.length > 0 ? 1 : 0;
     for (let i = 1; i < sortedDays.length; i++) {
       const diff = (new Date(sortedDays[i]) - new Date(sortedDays[i-1])) / 86400000;
-      if (diff === 1) { streak++; maxStreak = Math.max(maxStreak, streak); }
-      else streak = 1;
+      if (diff === 1) runLen++;
+      else { runs.push(runLen); runLen = 1; }
     }
+    if (sortedDays.length > 0) runs.push(runLen);
+    const maxStreak = Math.max(0, ...runs);
     if (maxStreak >= 3) earned.add("streak3");
     if (maxStreak >= 5) earned.add("on_a_roll");
-    if (maxStreak >= 7) earned.add("week_warrior");
+    const weekRuns = runs.filter(r => r >= 7).length; // each separate 7+ day streak
+    if (weekRuns > 0) { counts.week_warrior = weekRuns; earned.add("week_warrior"); }
+    if (maxStreak >= 14) earned.add("fortnight");
+    if (maxStreak >= 30) earned.add("unbreakable");
 
     // Totals
     if (totalLogged > 0) { earned.add("first_blood"); earned.add("welcome"); }
     if (totalLogged >= 100) earned.add("centurion");
     if (totalLogged >= 1000) earned.add("centurion_x");
+    if (totalLogged >= 5000) earned.add("iron_machine");
+    if (totalLogged >= 10000) earned.add("unstoppable");
 
     // Challenge counts
     if (finishedCount >= 3) earned.add("hat_trick");
     if (finishedCount >= 10) earned.add("legend");
+    if (finishedCount >= 25) earned.add("hall_of_famer");
     if (podiumCount >= 3) earned.add("podium_regular");
     if (acceptedCount >= 5) earned.add("team_player");
+    if (acceptedCount >= 15) earned.add("team_captain");
 
     // Social: chat messages
     const userMessages = allMessages.filter(m => m.user === user && !m.deleted);
     if (userMessages.length >= 10) earned.add("trash_talker");
+    if (userMessages.length >= 50) earned.add("chatterbox");
 
     // Hype man: lb reactions
     if (lbReactionCount >= 10) earned.add("hype_man");
+    if (lbReactionCount >= 50) earned.add("cheerleader");
 
-    return BADGE_DEFS.filter(b => earned.has(b.id));
+    return BADGE_DEFS.filter(b => earned.has(b.id)).map(b => ({ ...b, count: counts[b.id] || 1 }));
   };
 
   const hasChallengeEnded = (ch) => {
@@ -846,6 +876,9 @@ export default function App() {
     // Badge points: 1 per badge
     const badges = getUserBadges(user, allChallenges);
     points += badges.length;
+    // Repeat badges are just a counter, except Speed Demon which earns a point every time
+    const speedDemon = badges.find(b => b.id === "speed_demon");
+    if (speedDemon) points += Math.max(0, speedDemon.count - 1);
     return points;
   };
 
@@ -945,7 +978,7 @@ export default function App() {
     await save(updated);
 
     const newB = getUserBadges(userName, updated);
-    const gained = newB.filter(b => !prevBadges.find(p => p.id === b.id));
+    const gained = newB.filter(b => { const p = prevBadges.find(x => x.id === b.id); return !p || b.count > p.count; });
     if (gained.length) { setNewBadges(gained); setTimeout(() => setNewBadges([]), 4000); }
 
     setLogAmount("");
@@ -1711,7 +1744,7 @@ export default function App() {
             {newBadges.map(b => (
               <div key={b.id} style={{ marginBottom: 16 }}>
                 <div style={{ fontSize: 64, marginBottom: 8 }}>{b.emoji}</div>
-                <div style={{ fontFamily: "'Bebas Neue', cursive", fontSize: 28, letterSpacing: 2, marginBottom: 6 }}>{b.label}</div>
+                <div style={{ fontFamily: "'Bebas Neue', cursive", fontSize: 28, letterSpacing: 2, marginBottom: 6 }}>{b.label}{b.count > 1 ? ` ×${b.count}` : ""}</div>
                 <div style={{ fontSize: 13, color: "#888", lineHeight: 1.5 }}>{b.desc}</div>
               </div>
             ))}
@@ -2126,8 +2159,9 @@ export default function App() {
             <div style={{ fontSize: 52, marginBottom: 8, filter: badgeModal.earned ? "none" : "grayscale(1)", opacity: badgeModal.earned ? 1 : 0.4 }}>{badgeModal.badge.emoji}</div>
             <div style={{ fontFamily: "'Bebas Neue', cursive", fontSize: 22, letterSpacing: 2, marginBottom: 8 }}>{badgeModal.badge.label}</div>
             <div style={{ fontSize: 13, color: "#888", lineHeight: 1.6, marginBottom: 16 }}>{badgeModal.badge.desc}</div>
+            {badgeModal.badge.repeatable && <div style={{ fontSize: 12, color: "#f97316", marginBottom: 12 }}>🔁 Repeatable — earn it again each time</div>}
             {badgeModal.earned
-              ? <div style={{ background: "rgba(74,222,128,0.1)", border: "1px solid rgba(74,222,128,0.3)", borderRadius: 10, padding: "8px 16px", fontSize: 13, color: "#4ade80", fontWeight: 700 }}>✅ Earned!</div>
+              ? <div style={{ background: "rgba(74,222,128,0.1)", border: "1px solid rgba(74,222,128,0.3)", borderRadius: 10, padding: "8px 16px", fontSize: 13, color: "#4ade80", fontWeight: 700 }}>✅ Earned{badgeModal.badge.count > 1 ? ` ×${badgeModal.badge.count}` : "!"}</div>
               : <div style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 10, padding: "8px 16px", fontSize: 13, color: "#666" }}>🔒 Not yet earned</div>
             }
             <button onClick={() => setBadgeModal(null)} style={{ marginTop: 16, background: "none", border: "none", color: "#666", cursor: "pointer", fontSize: 14 }}>Close</button>
@@ -2209,8 +2243,9 @@ export default function App() {
                         const c = BADGE_GLOW_COLORS[i % BADGE_GLOW_COLORS.length];
                         return (
                           <button key={b.id} className="ss-press" aria-label={b.label} onClick={() => setBadgeModal({ badge: b, earned: true })}
-                            style={{ flex: "none", width: 36, height: 36, padding: 0, borderRadius: "50%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 19, lineHeight: 1, background: `radial-gradient(circle at 30% 25%, ${c}33, #17171b 70%)`, border: `1.5px solid ${c}66` }}>
+                            style={{ position: "relative", flex: "none", width: 36, height: 36, padding: 0, borderRadius: "50%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 19, lineHeight: 1, background: `radial-gradient(circle at 30% 25%, ${c}33, #17171b 70%)`, border: `1.5px solid ${c}66` }}>
                             {b.emoji}
+                            {b.count > 1 && <span style={{ position: "absolute", bottom: -5, right: -5, background: "#f97316", color: "#fff", borderRadius: 8, fontSize: 9, fontWeight: 700, padding: "1px 4px", lineHeight: 1.2, fontFamily: "'Space Mono', monospace" }}>×{b.count}</span>}
                           </button>
                         );
                       })}
@@ -2464,7 +2499,7 @@ export default function App() {
                         </button>
                         {lbReactionPicker === entry.user && (
                           <div style={{ position: "absolute", bottom: "100%", right: 0, background: "#1a1a1f", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 12, padding: "6px 8px", display: "flex", gap: 4, zIndex: 50, marginBottom: 4, whiteSpace: "nowrap" }}>
-                            {["👍","🔥","💪","😂","🥇","👀","❤️","🤯","👏"].map(e => (
+                            {["👍","🔥","💪","😂","🥇","👀","❤️","🤯","👏","💯"].map(e => (
                               <button key={e} onClick={() => handleLeaderboardReact(ch.id, entry.user, e)}
                                 style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", padding: "2px 4px", borderRadius: 6 }}>
                                 {e}
@@ -2541,7 +2576,7 @@ export default function App() {
                             {comment.text}
                             {commentReactionPicker === comment.id && (
                               <div style={{ position: "absolute", top: "100%", left: 0, background: "#1a1a1f", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 12, padding: "6px 8px", display: "flex", gap: 4, zIndex: 50, marginTop: 4 }}>
-                                {["👍","🔥","💪","😂","🥇","👀","❤️","🤯","👏"].map(e => (
+                                {["👍","🔥","💪","😂","🥇","👀","❤️","🤯","👏","💯"].map(e => (
                                   <button key={e} onClick={(ev) => { ev.stopPropagation(); handleCommentReact(ch.id, comment.id, e); }}
                                     style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", padding: "2px 4px", borderRadius: 6 }}>{e}</button>
                                 ))}
@@ -2696,7 +2731,7 @@ export default function App() {
                           )}
                           {reactionPicker === msg.id && (
                             <div style={{ position: "absolute", bottom: "100%", left: isMe ? "auto" : 0, right: isMe ? 0 : "auto", background: "#1a1a1f", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 12, padding: "6px 8px", display: "flex", gap: 4, zIndex: 50, marginBottom: 4 }}>
-                              {["👍","🔥","💪","😂","🥇","👀","❤️","🤯","👏"].map(e => (
+                              {["👍","🔥","💪","😂","🥇","👀","❤️","🤯","👏","💯"].map(e => (
                                 <button key={e} onClick={() => handleReact(msg.id, e)} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", padding: "2px 4px", borderRadius: 6, transition: "background 0.15s" }}
                                   onMouseEnter={ev => ev.target.style.background = "rgba(255,255,255,0.1)"}
                                   onMouseLeave={ev => ev.target.style.background = "none"}>
@@ -2966,7 +3001,7 @@ export default function App() {
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                         {BADGE_DEFS.map(b => {
                           const earned = badges.find(e => e.id === b.id);
-                          return <BadgeChip key={b.id} badge={b} earned={!!earned} onTap={() => setBadgeModal({ badge: b, earned: !!earned })} />;
+                          return <BadgeChip key={b.id} badge={earned || b} earned={!!earned} onTap={() => setBadgeModal({ badge: earned || b, earned: !!earned })} />;
                         })}
                       </div>
                     )}
